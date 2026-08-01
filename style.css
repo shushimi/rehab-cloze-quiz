@@ -171,7 +171,31 @@ h2 {
 .sentence {
   font-size: 1.08rem;
   margin: 0 0 18px;
+  white-space: pre-line;
 }
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.choices.hidden { display: none; }
+.choice-btn {
+  text-align: left;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+.choice-btn:hover { border-color: var(--accent); }
+.choice-btn.selected { border-color: var(--accent); background: rgba(47,111,235,0.1); }
+.choice-btn.correct { border-color: var(--correct); background: rgba(31,157,85,0.15); font-weight: 700; }
+.choice-btn.incorrect { border-color: var(--incorrect); background: rgba(214,69,69,0.15); }
+.choice-btn:disabled { cursor: default; opacity: 0.9; }
 
 #answer-form {
   display: flex;

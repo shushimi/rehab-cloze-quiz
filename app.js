@@ -2,6 +2,7 @@
   "use strict";
 
   var STORAGE_KEY = "rehabClozeQuiz.wrongIds.v1";
+  var DATA_FILES = ["questions.json", "pastExam.json"];
 
   var state = {
     allQuestions: [],
@@ -84,11 +85,11 @@
     els.progressFill = $("progress-bar-fill");
     els.progressLabel = $("progress-label");
     els.qChapter = $("q-chapter");
-    els.qSection = $("q-section");
-    els.qPage = $("q-page");
+    els.qMetaDetail = $("q-meta-detail");
     els.qSentence = $("q-sentence");
     els.answerForm = $("answer-form");
     els.answerInput = $("answer-input");
+    els.choicesContainer = $("choices-container");
     els.feedback = $("feedback");
     els.feedbackResult = $("feedback-result");
     els.feedbackAnswer = $("feedback-answer");
@@ -100,11 +101,14 @@
     els.retryWrongBtn = $("retry-wrong-btn");
     els.restartBtn = $("restart-btn");
 
-    fetch("questions.json")
-      .then(function (res) { return res.json(); })
-      .then(function (data) {
-        state.allQuestions = data;
-        state.chapters = uniqueChapters(data);
+    Promise.all(
+      DATA_FILES.map(function (file) {
+        return fetch(file).then(function (res) { return res.json(); });
+      })
+    )
+      .then(function (results) {
+        state.allQuestions = results[0].concat(results[1]);
+        state.chapters = uniqueChapters(state.allQuestions);
         renderChapterList();
       })
       .catch(function (err) {
@@ -187,26 +191,57 @@
     renderQuestion();
   }
 
+  function isMcq(q) { return q.type === "mcq"; }
+
   function renderQuestion() {
     state.answered = false;
     state.current = state.queue[state.index];
     els.feedback.classList.add("hidden");
     els.answerInput.value = "";
-    els.answerInput.disabled = false;
-    els.answerForm.querySelector("button").disabled = false;
-    els.giveupBtn.classList.remove("hidden");
+    els.choicesContainer.innerHTML = "";
 
     var q = state.current;
     els.qChapter.textContent = q.chapter;
-    els.qSection.textContent = q.section || "";
-    els.qPage.textContent = q.page;
-    els.qSentence.textContent = q.sentence;
+
+    if (isMcq(q)) {
+      els.qMetaDetail.textContent = q.section;
+      els.qSentence.textContent = q.question;
+      hide(els.answerForm);
+      show(els.choicesContainer);
+      renderChoices(q);
+    } else {
+      els.qMetaDetail.textContent = (q.section || "") + " ／ p." + q.page;
+      els.qSentence.textContent = q.sentence;
+      show(els.answerForm);
+      hide(els.choicesContainer);
+      els.answerInput.disabled = false;
+      els.answerForm.querySelector("button").disabled = false;
+    }
+    els.giveupBtn.classList.remove("hidden");
 
     var pct = Math.round((state.index / state.queue.length) * 100);
     els.progressFill.style.width = pct + "%";
     els.progressLabel.textContent = (state.index + 1) + " / " + state.queue.length;
 
-    setTimeout(function () { els.answerInput.focus(); }, 50);
+    if (!isMcq(q)) {
+      setTimeout(function () { els.answerInput.focus(); }, 50);
+    }
+  }
+
+  function renderChoices(q) {
+    q.choices.forEach(function (choiceText, i) {
+      var btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "choice-btn";
+      btn.textContent = (i + 1) + ". " + choiceText;
+      btn.addEventListener("click", function () { handleChoiceClick(i); });
+      els.choicesContainer.appendChild(btn);
+    });
+  }
+
+  function handleChoiceClick(selectedIndex) {
+    if (state.answered) return;
+    judge(selectedIndex === state.current.answerIndex, false, selectedIndex);
   }
 
   function isCorrect(userInput, question) {
@@ -227,14 +262,27 @@
     judge(false, true);
   }
 
-  function judge(correct, gaveUp) {
+  function judge(correct, gaveUp, selectedIndex) {
     state.answered = true;
-    els.answerInput.disabled = true;
-    els.answerForm.querySelector("button").disabled = true;
+    var q = state.current;
+
+    if (isMcq(q)) {
+      var buttons = els.choicesContainer.querySelectorAll(".choice-btn");
+      buttons.forEach(function (btn, i) {
+        btn.disabled = true;
+        if (i === q.answerIndex) btn.classList.add("correct");
+        if (typeof selectedIndex === "number" && i === selectedIndex && i !== q.answerIndex) {
+          btn.classList.add("incorrect");
+        }
+      });
+    } else {
+      els.answerInput.disabled = true;
+      els.answerForm.querySelector("button").disabled = true;
+    }
+
     els.giveupBtn.classList.add("hidden");
     els.feedback.classList.remove("hidden");
 
-    var q = state.current;
     if (correct) {
       state.correctCount++;
       removeWrongId(q.id);
@@ -246,7 +294,13 @@
       els.feedbackResult.textContent = gaveUp ? "答えを確認しましょう" : "不正解";
       els.feedbackResult.className = "feedback-result incorrect";
     }
-    els.feedbackAnswer.textContent = "正答：" + q.answer + "（p." + q.page + " " + q.section + "）";
+
+    if (isMcq(q)) {
+      els.feedbackAnswer.textContent =
+        "正答：" + (q.answerIndex + 1) + ". " + q.choices[q.answerIndex] + "（" + q.section + "）";
+    } else {
+      els.feedbackAnswer.textContent = "正答：" + q.answer + "（p." + q.page + " " + q.section + "）";
+    }
   }
 
   function handleNext() {
@@ -277,12 +331,20 @@
         div.className = "wrong-item";
         var meta = document.createElement("div");
         meta.className = "wi-meta";
-        meta.textContent = q.chapter + " ／ " + q.section + " ／ p." + q.page;
         var sentence = document.createElement("div");
-        sentence.textContent = q.sentence;
         var answer = document.createElement("div");
         answer.className = "wi-answer";
-        answer.textContent = "正答：" + q.answer;
+
+        if (isMcq(q)) {
+          meta.textContent = q.chapter + " ／ " + q.section;
+          sentence.textContent = q.question;
+          answer.textContent = "正答：" + (q.answerIndex + 1) + ". " + q.choices[q.answerIndex];
+        } else {
+          meta.textContent = q.chapter + " ／ " + q.section + " ／ p." + q.page;
+          sentence.textContent = q.sentence;
+          answer.textContent = "正答：" + q.answer;
+        }
+
         div.appendChild(meta);
         div.appendChild(sentence);
         div.appendChild(answer);
